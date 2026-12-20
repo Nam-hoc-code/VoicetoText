@@ -1,19 +1,46 @@
 package com.model;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-public final class JobState {
-    public final UUID id;
-    public final Instant createdAt = Instant.now();
-    public final boolean videoOutput;
-    public volatile JobStatus status = JobStatus.QUEUED;
-    public volatile int progress;
-    public volatile String message = "Job đã được xếp hàng";
-    public volatile String error;
-    public volatile Instant updatedAt = createdAt;
+@Entity
+@Table(name = "processing_jobs")
+public class JobState {
+    @Id
+    public UUID id;
+    @Column(nullable = false, updatable = false)
+    public Instant createdAt;
+    @Column(nullable = false)
+    public boolean videoOutput;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 24)
+    public JobStatus status;
+    @Column(nullable = false)
+    public int progress;
+    @Column(nullable = false, length = 512)
+    public String message;
+    @Column(length = 2000)
+    public String error;
+    @Column(nullable = false)
+    public Instant updatedAt;
 
-    public JobState(UUID id, boolean videoOutput) { this.id = id; this.videoOutput = videoOutput; }
+    protected JobState() { }
+
+    public JobState(UUID id, boolean videoOutput) {
+        this.id = id;
+        this.videoOutput = videoOutput;
+        this.status = JobStatus.QUEUED;
+        this.progress = 0;
+        this.message = "Job đã được xếp hàng";
+        this.createdAt = Instant.now();
+        this.updatedAt = createdAt;
+    }
     public synchronized void update(JobStatus status, int progress, String message) {
         this.status = status; this.progress = progress; this.message = message; this.updatedAt = Instant.now();
     }
