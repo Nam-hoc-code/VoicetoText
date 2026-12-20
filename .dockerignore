@@ -1,0 +1,8 @@
+.git
+.agents
+.codex
+.idea
+.reports
+.m2repo
+**/node_modules
+**/target
