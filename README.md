@@ -9,6 +9,7 @@
 - Trích xuất audio mono PCM 48 kHz, sau đó khử ồn bằng bộ lọc `afftdn` của FFmpeg.
 - Theo dõi trạng thái và tiến độ xử lý; trả lỗi nếu job thất bại.
 - Tải file WAV sạch hoặc video MP4 đã ghép audio mới.
+- Tùy chọn nhận dạng lời nói bằng Whisper local và tải bản chép lời DOCX.
 - Xóa file của job đã hoàn tất hoặc thất bại.
 - Lưu trạng thái job trong H2 local file mode; file media được giữ ngoài database trong thư mục riêng theo job.
 - Gọi FFmpeg/ffprobe bằng danh sách tham số, không ghép lệnh shell.
@@ -27,6 +28,7 @@
 
 - Java 25 và Maven (hoặc Maven Wrapper có sẵn).
 - Node.js và npm để chạy/build frontend React/Vite.
+- Python 3.12 và pip để bật Whisper khi chạy backend trực tiếp (Docker đã cài sẵn).
 - FFmpeg và ffprobe cài trên máy, truy cập được qua `PATH`.
 - Dung lượng đĩa trống cho video đầu vào và kết quả.
 
@@ -40,13 +42,14 @@ Từ thư mục gốc dự án, build image và khởi động ứng dụng:
 docker compose up --build -d
 ```
 
-Mở `http://localhost:8081` (host port trong `compose.yaml`). Dữ liệu job được lưu trong volume Compose và tồn tại sau khi container khởi động lại. Xem log bằng `docker compose logs -f`; dừng ứng dụng bằng `docker compose down`.
+Mở `http://localhost:8081` (host port trong `compose.yaml`). Dữ liệu job và model Whisper được giữ trong volume Compose sau khi container khởi động lại. Khi tạo DOCX lần đầu, ứng dụng cần internet để tải model Whisper `small` (vài trăm MB); các lần sau dùng bản đã cache. Nhận dạng chạy trên CPU và có thể lâu hơn thời lượng video. Xem log bằng `docker compose logs -f`; dừng ứng dụng bằng `docker compose down`.
 
 ### Chạy giao diện phát triển
 
 Terminal 1 — chạy backend tại thư mục `app`:
 
 ```powershell
+python -m pip install -r ..\transcriber\requirements.txt
 ./mvnw.cmd spring-boot:run
 ```
 
@@ -80,6 +83,9 @@ Mặc định API chạy tại `http://localhost:8080`. Có thể cấu hình b�
 | `MAX_UPLOAD_SIZE` | `20GB` | Giới hạn kích thước multipart upload |
 | `MAX_VIDEO_DURATION_SECONDS` | `21600` | Thời lượng video tối đa, tính bằng giây |
 | `FFMPEG` / `FFPROBE` | `ffmpeg` / `ffprobe` | Tên hoặc đường dẫn executable |
+| `PYTHON` | `python` | Python chạy worker Whisper local |
+| `TRANSCRIBER_SCRIPT` | `../transcriber/transcribe.py` | Đường dẫn worker nhận dạng lời nói |
+| `WHISPER_MODEL` | `small` | Model Whisper đa ngôn ngữ dùng CPU int8 |
 | `SERVER_PORT` | `8080` | Cổng HTTP |
 | `SERVER_ADDRESS` | `127.0.0.1` | Địa chỉ bind; mặc định chỉ nhận kết nối trên máy này |
 
@@ -87,13 +93,14 @@ Mặc định API chạy tại `http://localhost:8080`. Có thể cấu hình b�
 
 | Phương thức | Đường dẫn | Mô tả |
 | --- | --- | --- |
-| `POST` | `/api/jobs` | Multipart upload: `file` bắt buộc, `includeVideo` tùy chọn (mặc định `false`). Trả job record. |
+| `POST` | `/api/jobs` | Multipart upload video có audio: `file` bắt buộc; `includeVideo` và `includeTranscript` tùy chọn (mặc định `false`). Trả job record. |
 | `GET` | `/api/jobs/{id}` | Xem trạng thái, tiến độ và thông báo lỗi nếu có. |
 | `GET` | `/api/jobs/{id}/audio` | Tải WAV sau khi job hoàn thành. |
 | `GET` | `/api/jobs/{id}/video` | Tải MP4 nếu đã bật `includeVideo`. |
+| `GET` | `/api/jobs/{id}/transcript` | Tải DOCX nếu đã bật `includeTranscript`. |
 | `DELETE` | `/api/jobs/{id}` | Xóa job đã hoàn tất hoặc thất bại cùng các file liên quan. |
 
-Trạng thái job gồm `QUEUED`, `VALIDATING`, `EXTRACTING`, `CLEANING`, `MUXING`, `COMPLETED`, `FAILED`.
+Trạng thái job gồm `QUEUED`, `VALIDATING`, `EXTRACTING`, `CLEANING`, `TRANSCRIBING`, `MUXING`, `COMPLETED`, `FAILED`.
 
 Ví dụ tải video:
 
@@ -103,6 +110,6 @@ curl.exe -F "file=@D:\media\input.mp4" -F "includeVideo=true" http://localhost:8
 
 ## Lưu ý vận hành
 
-API chưa có xác thực, vì vậy chỉ chạy trên máy cục bộ đáng tin cậy. Thời lượng được kiểm tra sau khi upload; hãy đặt giới hạn upload phù hợp với dung lượng đĩa.
+Whisper chạy cục bộ, không gửi audio tới API bên ngoài. Lần đầu cần kết nối internet để tải model. Ứng dụng nhận video có audio và các định dạng audio phổ biến; tùy chọn ghép MP4 chỉ bật cho đầu vào là video. API chưa có xác thực, vì vậy chỉ chạy trên máy cục bộ đáng tin cậy. Thời lượng được kiểm tra sau khi upload; hãy đặt giới hạn upload phù hợp với dung lượng đĩa.
 
 Các hạng mục phát triển tiếp theo được theo dõi trong [BACKLOG.md](BACKLOG.md).

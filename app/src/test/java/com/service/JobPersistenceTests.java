@@ -141,6 +141,35 @@ class JobPersistenceTests {
         createdId = null;
     }
 
+    @Test
+    void requestedTranscriptIsPersistedAndDownloadedAsDocx() throws Exception {
+        JobState complete = new JobState(UUID.randomUUID(), false, true);
+        complete.update(JobStatus.COMPLETED, 100, "Done");
+        jobs.saveAndFlush(complete);
+        createdId = complete.id;
+        Path outputDir = Path.of("./target/job-persistence-test-storage", complete.id.toString());
+        Files.createDirectories(outputDir);
+        Files.write(outputDir.resolve("transcript.docx"), new byte[]{1, 2, 3});
+
+        assertTrue(jobs.findById(complete.id).orElseThrow().transcriptOutput);
+        mockMvc.perform(get("/api/jobs/{id}/transcript", complete.id))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .contentType("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Content-Disposition", org.hamcrest.Matchers.containsString("transcript.docx")));
+    }
+
+    @Test
+    void transcriptEndpointReturnsNotFoundWhenTranscriptWasNotRequested() {
+        JobState complete = newJob();
+        jobs.saveAndFlush(complete);
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> service.result(complete.id, "transcript"));
+        assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
+    }
+
     private JobState newJob() {
         JobState job = new JobState(UUID.randomUUID(), false);
         createdId = job.id;
