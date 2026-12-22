@@ -11,6 +11,7 @@
 - [x] Lưu bền metadata job bằng H2 local; job đang chạy được đánh dấu gián đoạn khi ứng dụng khởi động lại.
 - [x] Thêm test cho persistence, khôi phục job gián đoạn và các endpoint trạng thái/xóa/tải kết quả.
 - [x] Thêm giao diện React/Vite responsive cho upload, tiến độ, nghe thử, tải kết quả và xóa job.
+- [x] Nhận dạng lời nói video bằng Whisper chạy cục bộ theo từng đoạn và tải bản chép lời DOCX.
 
 ## Còn lại
 

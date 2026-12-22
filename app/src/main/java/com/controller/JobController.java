@@ -30,8 +30,9 @@ public class JobController {
 
     @PostMapping(value = "/api/jobs", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public JobInfo create(@RequestParam("file") MultipartFile file,
-                          @RequestParam(defaultValue = "false") boolean includeVideo) {
-        return jobs.create(file, includeVideo);
+                          @RequestParam(defaultValue = "false") boolean includeVideo,
+                          @RequestParam(defaultValue = "false") boolean includeTranscript) {
+        return jobs.create(file, includeVideo, includeTranscript);
     }
 
     @GetMapping("/api/jobs/{id}")
@@ -43,6 +44,9 @@ public class JobController {
     @GetMapping("/api/jobs/{id}/video")
     public ResponseEntity<Resource> video(@PathVariable UUID id) { return download(id, "video"); }
 
+    @GetMapping("/api/jobs/{id}/transcript")
+    public ResponseEntity<Resource> transcript(@PathVariable UUID id) { return download(id, "transcript"); }
+
     @DeleteMapping("/api/jobs/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
         jobs.delete(id);
@@ -52,8 +56,16 @@ public class JobController {
     private ResponseEntity<Resource> download(UUID id, String kind) {
         var path = jobs.result(id, kind);
         if (!Files.isRegularFile(path)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy file kết quả");
-        String filename = kind.equals("audio") ? "speech-clean.wav" : "cleaned-video.mp4";
-        MediaType type = kind.equals("audio") ? MediaType.parseMediaType("audio/wav") : MediaType.parseMediaType("video/mp4");
+        String filename = switch (kind) {
+            case "audio" -> "speech-clean.wav";
+            case "video" -> "cleaned-video.mp4";
+            default -> "transcript.docx";
+        };
+        MediaType type = switch (kind) {
+            case "audio" -> MediaType.parseMediaType("audio/wav");
+            case "video" -> MediaType.parseMediaType("video/mp4");
+            default -> MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        };
         return ResponseEntity.ok().contentType(type)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build().toString())
                 .body(new FileSystemResource(path));

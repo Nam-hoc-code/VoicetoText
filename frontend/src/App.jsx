@@ -6,9 +6,10 @@ const FINISHED = new Set(["COMPLETED", "FAILED"]);
 
 const statusLabels = {
   QUEUED: "Đang chờ xử lý",
-  VALIDATING: "Đang kiểm tra video",
+  VALIDATING: "Đang kiểm tra media",
   EXTRACTING: "Đang tách âm thanh",
   CLEANING: "Đang làm sạch lời nói",
+  TRANSCRIBING: "Đang tạo bản chép lời DOCX",
   MUXING: "Đang ghép âm thanh vào video",
   COMPLETED: "Đã xử lý xong",
   FAILED: "Xử lý chưa hoàn tất",
@@ -42,6 +43,7 @@ function Icon({ name, size = 20, className = "" }) {
     play: <path d="m8 5 12 7-12 7V5Z" />,
     close: <><path d="m18 6-12 12M6 6l12 12" /></>,
     file: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></>,
+    doc: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /><path d="M8 13h8M8 17h8" /></>,
   };
 
   return <svg {...shared}>{paths[name] ?? paths.info}</svg>;
@@ -71,16 +73,26 @@ function messageFromResponse(xhr) {
   }
 }
 
-function stepForStatus(status) {
+function stepForStatus(status, transcriptOutput) {
   if (["QUEUED", "VALIDATING"].includes(status)) return 1;
   if (["EXTRACTING", "CLEANING"].includes(status)) return 2;
-  if (["MUXING", "COMPLETED"].includes(status)) return 3;
+  if (status === "TRANSCRIBING") return 3;
+  if (["MUXING", "COMPLETED"].includes(status)) return transcriptOutput ? 4 : 3;
   return 0;
+}
+
+function isVideoFile(file) {
+  return file.type.startsWith("video/") || /\.(mp4|mov|mkv|webm|m4v|avi)$/i.test(file.name);
+}
+
+function isAudioFile(file) {
+  return file.type.startsWith("audio/") || /\.(mp3|wav|m4a|aac|flac|ogg|opus|wma)$/i.test(file.name);
 }
 
 export default function App() {
   const [file, setFile] = useState(null);
   const [includeVideo, setIncludeVideo] = useState(false);
+  const [includeTranscript, setIncludeTranscript] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [job, setJob] = useState(null);
   const [uploadProgress, setUploadProgress] = useState(null);
@@ -153,13 +165,14 @@ export default function App() {
   const selectFile = (candidate) => {
     if (!candidate) return;
     if (inputRef.current) inputRef.current.value = "";
-    const knownVideo = candidate.type.startsWith("video/") || /\.(mp4|mov|mkv|webm|m4v|avi)$/i.test(candidate.name);
-    if (!knownVideo) {
-      setError("Hãy chọn một file video. Máy chủ sẽ xác minh định dạng trước khi xử lý.");
+    const knownVideo = isVideoFile(candidate);
+    if (!knownVideo && !isAudioFile(candidate)) {
+      setError("Hãy chọn tệp video hoặc audio có định dạng được hỗ trợ.");
       return;
     }
     setError("");
     setFile(candidate);
+    if (!knownVideo) setIncludeVideo(false);
   };
 
   const startJob = (event) => {
@@ -173,6 +186,7 @@ export default function App() {
     const body = new FormData();
     body.append("file", file);
     body.append("includeVideo", String(includeVideo));
+    body.append("includeTranscript", String(includeTranscript));
     const xhr = new XMLHttpRequest();
     uploadRef.current = xhr;
     xhr.open("POST", "/api/jobs");
@@ -238,7 +252,7 @@ export default function App() {
 
   const activeStatus = job ? (statusLabels[job.status] ?? "Đang xử lý") : "";
   const displayedProgress = uploadProgress ?? job?.progress ?? 0;
-  const activeStep = job ? stepForStatus(job.status) : 0;
+  const activeStep = job ? stepForStatus(job.status, job.transcriptOutput) : 0;
   const complete = job?.status === "COMPLETED";
   const failed = job?.status === "FAILED";
 
@@ -260,9 +274,9 @@ export default function App() {
 
       <main id="main-content" className="page-wrap">
         <section className="intro" id="top" aria-labelledby="page-title">
-          <div className="eyebrow"><span className="eyebrow-dot" /> LÀM SẠCH LỜI NÓI TRONG VIDEO</div>
-          <h1 id="page-title">Âm thanh rõ hơn.<br /><span>Video vẫn là của bạn.</span></h1>
-          <p className="intro-copy">Tải video lên để giảm tiếng ồn nền, nghe lại kết quả và tải file ngay trên máy của bạn.</p>
+          <div className="eyebrow"><span className="eyebrow-dot" /> LÀM SẠCH VÀ CHÉP LỜI</div>
+          <h1 id="page-title">Âm thanh rõ hơn.<br /><span>Bản chép lời sẵn sàng.</span></h1>
+          <p className="intro-copy">Tải video hoặc audio lên để giảm tiếng ồn và tạo bản chép lời DOCX ngay trên máy của bạn.</p>
         </section>
 
         <div className="workspace-grid">
@@ -271,7 +285,7 @@ export default function App() {
               <div className="card-heading">
                 <div>
                   <span className="step-kicker">BƯỚC 1</span>
-                  <h2>Chọn video cần làm sạch</h2>
+                  <h2>Chọn video hoặc audio</h2>
                 </div>
                 <span className="format-note">Tối đa 6 giờ</span>
               </div>
@@ -293,20 +307,25 @@ export default function App() {
                   id="video-file"
                   name="file"
                   type="file"
-                  accept="video/*,.mkv,.mov,.avi,.webm,.m4v"
+                  accept="video/*,audio/*,.mkv,.mov,.avi,.webm,.m4v,.mp3,.m4a,.aac,.flac,.ogg,.opus,.wma"
                   onChange={(event) => selectFile(event.target.files?.[0])}
                 />
                 <span className="upload-icon"><Icon name={file ? "file" : "upload"} size={24} /></span>
-                <span className="drop-title">{file ? file.name : "Kéo video vào đây"}</span>
+                <span className="drop-title">{file ? file.name : "Kéo video hoặc audio vào đây"}</span>
                 <span className="drop-subtitle">{file ? `${formatBytes(file.size)} · Sẵn sàng xử lý` : "hoặc chọn file từ thiết bị của bạn"}</span>
-                <span className="choose-file">{file ? "Chọn video khác" : "Chọn video"}</span>
+                <span className="choose-file">{file ? "Chọn tệp khác" : "Chọn video hoặc audio"}</span>
               </label>
 
               <div className="form-options">
                 <label className="check-row">
-                  <input type="checkbox" checked={includeVideo} onChange={(event) => setIncludeVideo(event.target.checked)} />
+                  <input type="checkbox" checked={includeVideo} disabled={!file || !isVideoFile(file)} onChange={(event) => setIncludeVideo(event.target.checked)} />
                   <span className="custom-check" aria-hidden="true"><Icon name="check" size={14} /></span>
-                  <span className="check-copy"><strong>Ghép âm thanh mới vào video</strong><small>Xuất thêm một file MP4 với âm thanh đã làm sạch</small></span>
+                  <span className="check-copy"><strong>Ghép âm thanh mới vào video</strong><small>{file && !isVideoFile(file) ? "Chỉ áp dụng cho tệp video" : "Xuất thêm một file MP4 với âm thanh đã làm sạch"}</small></span>
+                </label>
+                <label className="check-row">
+                  <input type="checkbox" checked={includeTranscript} onChange={(event) => setIncludeTranscript(event.target.checked)} />
+                  <span className="custom-check" aria-hidden="true"><Icon name="check" size={14} /></span>
+                  <span className="check-copy"><strong>Tạo bản chép lời DOCX</strong><small>Whisper chạy cục bộ; lần đầu tải model khoảng vài trăm MB, CPU có thể xử lý lâu hơn video</small></span>
                 </label>
               </div>
 
@@ -337,8 +356,8 @@ export default function App() {
                   </div>
                 ) : job ? (
                   <>
-                    <ol className="steps-list" aria-label="Các bước xử lý video">
-                      {["Kiểm tra video", "Làm sạch lời nói", includeVideo ? "Xuất video mới" : "Tạo file âm thanh"].map((label, index) => {
+                    <ol className="steps-list" aria-label="Các bước xử lý media">
+                      {["Kiểm tra media", "Làm sạch lời nói", ...(job.transcriptOutput ? ["Chép lời thành DOCX"] : []), job.videoOutput ? "Xuất video mới" : "Tạo file âm thanh"].map((label, index) => {
                         const number = index + 1;
                         const isDone = complete || (activeStep > number && !failed);
                         const isCurrent = !complete && !failed && activeStep === number;
@@ -369,6 +388,7 @@ export default function App() {
                         </div>
                         <audio className="audio-preview" controls preload="none" src={`/api/jobs/${job.id}/audio`} aria-label="Nghe thử âm thanh đã làm sạch">Trình duyệt không hỗ trợ nghe audio.</audio>
                         {job.videoOutput && <div className="result-item video-result"><span className="result-file-icon video-file"><Icon name="video" size={20} /></span><div className="result-meta"><strong>Video đã ghép âm thanh</strong><span>MP4 · giữ hình ảnh gốc</span></div><a className="download-button" href={`/api/jobs/${job.id}/video`} download aria-label="Tải video đã ghép âm thanh">Tải MP4 <Icon name="arrow" size={15} /></a></div>}
+                        {job.transcriptOutput && <div className="result-item video-result"><span className="result-file-icon audio-file"><Icon name="doc" size={20} /></span><div className="result-meta"><strong>Bản chép lời</strong><span>DOCX · sẵn sàng đưa vào NotebookLM</span></div><a className="download-button" href={`/api/jobs/${job.id}/transcript`} download aria-label="Tải bản chép lời DOCX">Tải DOCX <Icon name="arrow" size={15} /></a></div>}
                       </div>
                     )}
 
@@ -396,9 +416,9 @@ export default function App() {
             <section className="how-card surface" id="how-it-works" aria-labelledby="how-title">
               <div className="side-heading"><span className="step-kicker">QUY TRÌNH</span><h2 id="how-title">Ba bước đơn giản</h2></div>
               <ol className="how-list">
-                <li><span className="how-number">01</span><div><strong>Tải video lên</strong><p>Chọn video dài tối đa 6 giờ.</p></div></li>
+                  <li><span className="how-number">01</span><div><strong>Tải media lên</strong><p>Chọn video hoặc audio dài tối đa 6 giờ.</p></div></li>
                 <li><span className="how-number">02</span><div><strong>Giảm tiếng ồn</strong><p>FFmpeg xử lý audio cục bộ.</p></div></li>
-                <li><span className="how-number">03</span><div><strong>Nghe và tải</strong><p>Nhận WAV sạch hoặc MP4 mới.</p></div></li>
+                 <li><span className="how-number">03</span><div><strong>Nghe và tải</strong><p>Nhận WAV sạch, MP4 mới hoặc bản chép lời DOCX.</p></div></li>
               </ol>
             </section>
 

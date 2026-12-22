@@ -18,6 +18,8 @@ public class JobState {
     public Instant createdAt;
     @Column(nullable = false)
     public boolean videoOutput;
+    @Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+    public boolean transcriptOutput;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 24)
     public JobStatus status;
@@ -33,8 +35,13 @@ public class JobState {
     protected JobState() { }
 
     public JobState(UUID id, boolean videoOutput) {
+        this(id, videoOutput, false);
+    }
+
+    public JobState(UUID id, boolean videoOutput, boolean transcriptOutput) {
         this.id = id;
         this.videoOutput = videoOutput;
+        this.transcriptOutput = transcriptOutput;
         this.status = JobStatus.QUEUED;
         this.progress = 0;
         this.message = "Job đã được xếp hàng";
@@ -47,5 +54,5 @@ public class JobState {
     public synchronized void fail(String error) {
         this.status = JobStatus.FAILED; this.error = error; this.message = "Xử lý thất bại"; this.updatedAt = Instant.now();
     }
-    public JobInfo snapshot() { return new JobInfo(id, status, progress, message, error, createdAt, updatedAt, videoOutput); }
+    public JobInfo snapshot() { return new JobInfo(id, status, progress, message, error, createdAt, updatedAt, videoOutput, transcriptOutput); }
 }
