@@ -59,7 +59,6 @@ def main():
     document.add_heading("Transcript", level=1)
     document.add_paragraph(f"Source file: {source.name}")
     recognized = False
-    detected_language = None
 
     temporary_root = Path(args.temp_dir)
     temporary_root.mkdir(parents=True, exist_ok=True)
@@ -78,16 +77,14 @@ def main():
                     raise RuntimeError("Could not read a valid audio duration")
 
                 segments, info = model.transcribe(
-                    str(chunk), beam_size=5, vad_filter=True, language=detected_language
+                    str(chunk), beam_size=5, vad_filter=True, language="vi"
                 )
-                if detected_language is None:
-                    detected_language = info.language
                 for segment in segments:
                     text = segment.text.strip()
                     if text:
                         recognized = True
                         timestamp = format_time(offset + segment.start)
-                        document.add_paragraph(f"Source file: {source.name}")
+                        document.add_paragraph(f"[{timestamp}] {text}")
                 emit(f"PROGRESS {index + 1}/{chunk_count}")
     finally:
         shutil.rmtree(temporary_root, ignore_errors=True)
